@@ -12,6 +12,8 @@ from release.export import export_delivery
 from release.inspection import compare_packet, inspect_packet, shelf_report
 from release.packet import build_packet
 from release.store import Shelf
+from review import batch as batch_flow
+from review.batch import describe_batch, opening_preview
 from review.gate import evaluate_gate, review_sheet
 from review.plan import PlanBook
 from review.worklist import inventory_crosswalk, next_recording, worklist
@@ -43,6 +45,12 @@ class Desk:
             return inventory_crosswalk(self.book)
         if parts == ["shelf"]:
             return shelf_report(self.book, self.shelf)
+        if parts in (["batches"], ["batch"]):
+            return {"batches": self.shelf.list_batches()}
+        if len(parts) == 2 and parts[0] == "batch":
+            return describe_batch(self.book, self.shelf, parts[1])
+        if len(parts) == 2 and parts[0] == "opening":
+            return opening_preview(self.book, self.shelf, parts[1])
         if len(parts) == 2 and parts[0] == "queue":
             return worklist(self.book, self.shelf, self.sessions, parts[1])
         if len(parts) == 2 and parts[0] == "session":
@@ -54,7 +62,9 @@ class Desk:
                 plan = self.book.get(receipt["entry"], receipt["profile"])
             return describe_receipt(receipt, plan)
         if len(parts) == 2 and parts[0] == "packet":
-            return inspect_packet(self.shelf, parts[1])
+            report = inspect_packet(self.shelf, parts[1])
+            report["batch"] = self.shelf.batch_for_packet(parts[1])
+            return report
         if len(parts) == 2 and parts[0] == "history":
             self.book.bundle.entry(parts[1])
             return {
@@ -75,7 +85,24 @@ class Desk:
             return compare_packet(self.shelf, parts[3], plan)
         raise InputError("route", "unknown desk resource")
 
+    BATCH_ROUTES = {
+        ("batch", "confirm"), ("batch", "publish"), ("batch", "open"),
+        ("opening", "confirm"), ("opening", "publish"), ("opening", "open"),
+        ("confirm",), ("publish-batch",), ("batch-confirm",), ("open-batch",),
+        ("batch",), ("opening",),
+    }
+
+    def confirm_batch(self, payload):
+        """One idempotent confirmation that opens every selected entry together."""
+        with self.lock:
+            return batch_flow.confirm_batch(self.book, self.shelf, payload)
+
+    publish_batch = confirm_batch
+    confirm_opening = confirm_batch
+
     def change(self, parts, payload):
+        if tuple(parts) in self.BATCH_ROUTES:
+            return self.confirm_batch(payload)
         if len(parts) == 2 and parts[0] == "next":
             record(payload, "assignment", ())
             return next_recording(self.book, self.shelf, self.sessions, parts[1])

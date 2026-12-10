@@ -38,8 +38,32 @@ CREATE TABLE IF NOT EXISTS movements(
     prior TEXT,
     packet TEXT NOT NULL REFERENCES packets(id),
     operation TEXT NOT NULL,
-    at TEXT NOT NULL
+    at TEXT NOT NULL,
+    batch TEXT
 );
+CREATE TABLE IF NOT EXISTS batches(
+    id TEXT PRIMARY KEY,
+    created TEXT NOT NULL,
+    manifest BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS confirmations(
+    id TEXT PRIMARY KEY,
+    request BLOB NOT NULL,
+    request_hash TEXT NOT NULL,
+    batch TEXT NOT NULL,
+    created TEXT NOT NULL,
+    result BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS batch_items(
+    batch TEXT NOT NULL REFERENCES batches(id),
+    entry TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    plan TEXT NOT NULL,
+    packet TEXT NOT NULL REFERENCES packets(id),
+    receipt TEXT,
+    PRIMARY KEY (batch, entry)
+);
+CREATE INDEX IF NOT EXISTS batch_items_packet ON batch_items(packet);
 """
 
 
@@ -51,6 +75,12 @@ class Shelf:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self):
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(movements)")}
+        if "batch" not in columns:
+            self.db.execute("ALTER TABLE movements ADD COLUMN batch TEXT")
 
     @contextmanager
     def writing(self):
@@ -111,7 +141,7 @@ class Shelf:
             raise InputError("delivery", "stored inventory failed integrity check")
         return inventory
 
-    def _activate(self, entry, identifier, operation):
+    def _activate(self, entry, identifier, operation, batch=None):
         prior = self.active(entry)
         if prior == identifier:
             return False
@@ -121,8 +151,9 @@ class Shelf:
             (entry, identifier),
         )
         self.db.execute(
-            "INSERT INTO movements(entry,prior,packet,operation,at) VALUES(?,?,?,?,?)",
-            (entry, prior, identifier, operation, timestamp()),
+            "INSERT INTO movements(entry,prior,packet,operation,at,batch) "
+            "VALUES(?,?,?,?,?,?)",
+            (entry, prior, identifier, operation, timestamp(), batch),
         )
         return True
 
@@ -141,6 +172,155 @@ class Shelf:
             changed = self._activate(entry, packet.id, "publish")
         return {"packet": packet.id, "entry": entry, "changed": changed,
                 "url": f"/reader/{entry}/"}
+
+    def lookup_confirmation(self, confirmation):
+        """Return ``(canonical request bytes, stored result)`` for a retry."""
+        row = self.db.execute(
+            "SELECT request,result FROM confirmations WHERE id=?",
+            (confirmation,),
+        ).fetchone()
+        if row is None:
+            return None
+        return row["request"], json.loads(row["result"])
+
+    def commit_batch(self, request, manifest, packets):
+        """Persist a joint opening and switch every slot in one transaction.
+
+        The confirmation row is the idempotency guard: a repeated token with
+        the same request returns the original result without another
+        activation; a repeated token with a different request is rejected.
+        """
+        confirmation = request["confirmation"]
+        request_bytes = canonical(request)
+        batch_id = manifest["id"]
+        with self.writing():
+            previous = self.db.execute(
+                "SELECT request,result FROM confirmations WHERE id=?",
+                (confirmation,),
+            ).fetchone()
+            if previous is not None:
+                if previous["request"] != request_bytes:
+                    raise InputError(
+                        "confirmation",
+                        "confirmation token was already used with a different request",
+                    )
+                return json.loads(previous["result"])
+
+            for packet in packets:
+                for part in packet.parts:
+                    self.db.execute("INSERT OR IGNORE INTO blobs VALUES(?,?)",
+                                    (digest(part.body), part.body))
+                self.db.execute(
+                    "INSERT OR IGNORE INTO packets VALUES(?,?,?,?)",
+                    (packet.id, packet.index["entry"], manifest["created"],
+                     canonical(packet.index)),
+                )
+            self.db.execute(
+                "INSERT OR IGNORE INTO batches VALUES(?,?,?)",
+                (batch_id, manifest["created"], canonical(manifest)),
+            )
+            for row in manifest["items"]:
+                self.db.execute(
+                    "INSERT OR REPLACE INTO batch_items"
+                    "(batch,entry,profile,plan,packet,receipt) VALUES(?,?,?,?,?,?)",
+                    (batch_id, row["entry"], row["profile"], row["plan"],
+                     row["packet"], row["receipt"]),
+                )
+
+            items = []
+            for row in manifest["items"]:
+                changed = self._activate(row["entry"], row["packet"],
+                                         "batch-open", batch_id)
+                items.append({
+                    "entry": row["entry"],
+                    "entryTitle": row["entryTitle"],
+                    "profile": row["profile"],
+                    "profileTitle": row["profileTitle"],
+                    "plan": row["plan"],
+                    "build": row["build"],
+                    "policy": row["policy"],
+                    "packet": row["packet"],
+                    "receipt": row["receipt"],
+                    "receiptClosed": row.get("receiptClosed"),
+                    "changed": changed,
+                    "url": f"/reader/{row['entry']}/",
+                    "sealed": f"/sealed/{row['packet']}/",
+                })
+            result = {
+                "schema": 1,
+                "confirmation": confirmation,
+                "batch": batch_id,
+                "created": manifest["created"],
+                "replayed": False,
+                "count": len(items),
+                "items": items,
+                "urls": {row["entry"]: f"/sealed/{row['packet']}/"
+                         for row in manifest["items"]},
+            }
+            self.db.execute(
+                "INSERT INTO confirmations"
+                "(id,request,request_hash,batch,created,result) VALUES(?,?,?,?,?,?)",
+                (confirmation, request_bytes, digest(request_bytes), batch_id,
+                 manifest["created"], canonical(result)),
+            )
+        return result
+
+    def list_batches(self):
+        rows = self.db.execute(
+            "SELECT id,created,manifest FROM batches ORDER BY created DESC,id"
+        ).fetchall()
+        batches = []
+        for row in rows:
+            manifest = json.loads(row["manifest"])
+            links = self.db.execute(
+                "SELECT entry,profile,packet,receipt FROM batch_items "
+                "WHERE batch=? ORDER BY entry", (row["id"],),
+            ).fetchall()
+            items = []
+            for link in links:
+                active_packet = self.active(link["entry"])
+                items.append({
+                    "entry": link["entry"],
+                    "profile": link["profile"],
+                    "packet": link["packet"],
+                    "receipt": link["receipt"],
+                    "active": active_packet == link["packet"],
+                })
+            batches.append({
+                "id": row["id"],
+                "created": row["created"],
+                "confirmation": manifest.get("confirmation"),
+                "entries": [item["entry"] for item in items],
+                "items": items,
+            })
+        return batches
+
+    def get_batch(self, batch_id):
+        row = self.db.execute(
+            "SELECT manifest FROM batches WHERE id=?", (batch_id,)
+        ).fetchone()
+        if row is None:
+            raise InputError("batch", "unknown opening batch")
+        manifest = json.loads(row["manifest"])
+        links = {
+            link["entry"]: dict(link)
+            for link in self.db.execute(
+                "SELECT entry,profile,plan,packet,receipt FROM batch_items "
+                "WHERE batch=?", (batch_id,),
+            ).fetchall()
+        }
+        for item in manifest["items"]:
+            link = links.get(item["entry"])
+            if link is not None:
+                item["active"] = self.active(item["entry"]) == item["packet"]
+        return manifest
+
+    def batch_for_packet(self, identifier):
+        row = self.db.execute(
+            "SELECT batch,receipt FROM batch_items WHERE packet=? "
+            "ORDER BY batch DESC LIMIT 1", (identifier,),
+        ).fetchone()
+        return dict(row) if row is not None else None
 
     def restore(self, entry, identifier):
         with self.writing():
@@ -175,7 +355,7 @@ class Shelf:
 
     def history(self, entry):
         rows = self.db.execute(
-            "SELECT seq,entry,prior,packet,operation,at FROM movements "
+            "SELECT seq,entry,prior,packet,operation,at,batch FROM movements "
             "WHERE entry=? ORDER BY seq DESC", (entry,),
         )
         return [dict(row) for row in rows]

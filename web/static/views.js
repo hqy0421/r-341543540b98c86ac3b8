@@ -3,7 +3,6 @@ import {
   inspector, link, list, metricCards, milliseconds, number, numeric, pairs,
   paragraph, section, selectField, statusTag, table, tag, timelineBar, timestamp,
 } from "./controls.js";
-
 const stageLabel = stage => stage === "opening" ? "Opening" : "Reading room";
 
 function declarationReason(row) {
@@ -385,8 +384,134 @@ export function shelfView(report, operations) {
   }
   choose("All states");
   const filter = selectField("Reader status", controls, "All states", choose);
-  return append(el("div"), section("Reader shelf handover", stats, metricCards(counts)),
+  const openingAction = operations.opening
+    ? actions(button("Confirm both entries in one opening", operations.opening))
+    : null;
+  return append(el("div"),
+    section("Reader shelf handover", stats, metricCards(counts), openingAction),
     section("Current reader slots", filter, target));
+}
+
+export function openingCard(card, profiles, selectedProfile, operations) {
+  const root = el("div", null, {className: "opening-card",
+    data: {openingCardRoot: card.entry}});
+  const stateTag = card.loading
+    ? tag("Loading", "")
+    : card.error ? tag("Review error", "hold")
+    : statusTag(card.report.gate.status);
+  const heading = append(el("h3"), el("span", card.title), stateTag);
+  const profileSelect = selectField("Each entry's selected archive / policy",
+    profiles, selectedProfile, value => operations.changeProfile(card.entry, value));
+  const body = el("div", null, {className: "opening-card-body"});
+  if (card.loading) {
+    body.append(paragraph("Checking the current plan, filed witnesses and gate…"));
+  } else if (card.error) {
+    body.append(callout(card.error, "hold"));
+  } else {
+    const report = card.report;
+    const witness = report.gate.receipt
+      ? button(compact(report.gate.receipt, 16),
+          () => operations.inspectReceipt(report.gate.receipt))
+      : "—";
+    const reader = report.active
+      ? link("Open current reader", "/reader/" + card.entry + "/")
+      : tag("Unpublished");
+    body.append(pairs([
+      ["Plan", compact(report.plan, 20)],
+      ["Selected witness", witness],
+      ["Current reader", reader],
+    ]));
+    if (report.gate.blockers.length) {
+      body.append(callout("Required roots unavailable: " + list(report.gate.blockers), "hold"));
+    }
+    if (report.gate.missing.length) {
+      body.append(callout("Missing witness: " + list(report.gate.missing), "hold"));
+    }
+    if (report.gate.ready) {
+      body.append(callout("Ready — this entry's own archive and adopted witness are complete.", "ready"));
+    }
+    body.append(actions(
+      button("Open entry review", () => operations.openReview(card.entry, report.profile)),
+      report.gate.receipt
+        ? button("Inspect adopted witness", () => operations.inspectReceipt(report.gate.receipt))
+        : null,
+    ));
+  }
+  return append(root, heading, profileSelect, body);
+}
+
+export function openingBatchList(batches, operations) {
+  if (!batches.length) {
+    return paragraph("No joint opening confirmed yet. Prepare both entries and use the single confirmation above.");
+  }
+  return table([
+    {label: "Batch", value: row => button(compact(row.id, 18),
+      () => operations.openBatch(row.id))},
+    column("Confirmed at", "created", timestamp),
+    {label: "Entries", value: row => list(row.entries)},
+    {label: "Witnesses actually adopted", value: row => append(el("div"),
+      ...row.items.map(item => el("div",
+        item.entry + ": " + compact(item.receipt, 14) + (item.active ? " · active" : ""))))},
+    {label: "Active slots", value: row => list(
+      row.items.filter(item => item.active).map(item => item.entry))},
+  ], batches);
+}
+
+export function openingView(model, operations) {
+  const cards = model.entries.map(entry => openingCard(
+    model.cards[entry.id] ?? {entry: entry.id, title: entry.title, loading: true},
+    model.profiles, model.selections[entry.id], operations));
+  const allReady = model.entries.every(
+    entry => model.cards[entry.id]?.report?.gate?.ready);
+  const confirmButton = button(
+    model.busy ? "Confirming…" : "Confirm both entries & open shelves",
+    operations.confirm, model.busy || !allReady);
+  confirmButton.id = "opening-confirm";
+  const hint = model.confirmationId
+    ? "Retrying the same confirmation token (" + compact(model.confirmationId, 18) +
+      "): the original batch result is returned and no second activation happens."
+    : "One confirmation validates both entries against their own selected archives and switches both reader addresses atomically.";
+  const hintNode = paragraph(hint);
+  hintNode.id = "opening-hint";
+  const batchesHost = el("div", null, {data: {openingBatches: "1"}});
+  if (model.batches.length) {
+    batchesHost.append(openingBatchList(model.batches, operations));
+  } else {
+    batchesHost.append(paragraph("Loading confirmed batches…"));
+  }
+  return append(el("div"),
+    section("Joint opening confirmation",
+      paragraph("The exhibition hall and the reading room are confirmed together from this same shelf desk. " +
+        "Each entry must be ready under the policy selected for that entry. If any plan or witness changes " +
+        "after its review and before the confirmation, the whole batch keeps the current service."),
+      append(el("div", null, {className: "opening-grid"}), cards),
+      append(actions(confirmButton), hintNode),
+    ),
+    section("Confirmed opening batches", batchesHost));
+}
+
+export function batchView(report, operations = {}) {
+  const rows = table([
+    column("Entry", "entryTitle"),
+    column("Selected policy", "profileTitle"),
+    column("Plan", "plan", compact),
+    {label: "Witness actually adopted", value: item => item.receipt
+      ? button(compact(item.receipt, 16), () => operations.receipt?.(item.receipt))
+      : "—"},
+    {label: "Sealed delivery", value: item => button(compact(item.packet, 16),
+      () => operations.packet?.(item.packet))},
+    {label: "Reader address", value: item => link("Open reader", "/reader/" + item.entry + "/")},
+    {label: "Slot now", value: item => item.active ? tag("Active", "ready") : tag("Archived")},
+  ], report.items);
+  return append(el("div"),
+    section("Batch identity", pairs([
+      ["Batch", compact(report.id, 34)],
+      ["Confirmation", compact(report.confirmation, 34)],
+      ["Confirmed at", timestamp(report.created)],
+      ["Entries", list(report.items.map(item => item.entry))],
+    ])),
+    section("Each sealed delivery and its traceable witness", rows),
+    paragraph("Every row links the exact sealed packet and the filed recording that supplied its evidence; the same witness id is stored inside the sealed packet index."));
 }
 
 function receiptMetrics(report) {
@@ -441,7 +566,11 @@ export function receiptView(report) {
     section("Local browser resource timing", timingTable(report.timeline)));
 }
 
-export function packetView(report) {
+export function packetView(report, operations = {}) {
+  const batchRow = report.batch
+    ? ["Opening batch", button(compact(report.batch.batch, 18),
+        () => operations.batch?.(report.batch.batch))]
+    : ["Opening batch", "—"];
   const summary = pairs([
     ["Entry", report.title],
     ["Profile", report.profile],
@@ -449,6 +578,7 @@ export function packetView(report) {
     ["Plan", compact(report.plan, 32)],
     ["Build", compact(report.build, 32)],
     ["Proof", compact(report.receipt, 32)],
+    batchRow,
     ["Shelf", report.active ? tag("Active", "ready") : tag("Archived")],
     ["Reader copy", link("Open sealed packet", "/sealed/" + report.id + "/")],
     ["Portable archive", el("a", "Download", {href: "/download/" + report.id})],
