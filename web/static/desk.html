@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PolicyPreview · Release desk</title>
+  <link rel="stylesheet" href="/static/desk.css">
+  <script type="module" src="/static/desk.js"></script>
+</head>
+<body>
+<header class="masthead">
+  <div class="wordmark">PolicyPreview</div>
+  <div id="build-name"></div>
+</header>
+<main>
+  <h1>Exhibition release desk</h1>
+  <div class="selectors">
+    <label>Exhibition entry<select id="entry"></select></label>
+    <label>Resource policy<select id="profile"></select></label>
+    <button id="refresh">Refresh</button>
+  </div>
+  <p role="status" id="notice"></p>
+  <nav aria-label="Review views" id="tabs"></nav>
+  <div id="panel" aria-live="polite"></div>
+</main>
+<dialog id="inspector">
+  <header><h2 id="inspector-title"></h2><button id="close">Close</button></header>
+  <div id="inspector-content"></div>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,151 @@
+{
+  "profiles": [
+    {
+      "id": "public",
+      "title": "Public exhibition and reading room",
+      "default": "omit",
+      "rules": [
+        {
+          "id": "gallery-script",
+          "kind": "script",
+          "group": "gallery-public",
+          "action": "allow",
+          "reason": "Approved exhibit presentation"
+        },
+        {
+          "id": "gallery-style",
+          "kind": "style",
+          "group": "gallery-public",
+          "action": "allow",
+          "reason": "Approved exhibit stylesheet"
+        },
+        {
+          "id": "gallery-image",
+          "kind": "image",
+          "group": "gallery-public",
+          "action": "witness",
+          "reason": "Record the published illustration"
+        },
+        {
+          "id": "gallery-data",
+          "kind": "data",
+          "group": "gallery-public",
+          "action": "allow",
+          "reason": "Approved label record"
+        },
+        {
+          "id": "library-data",
+          "kind": "data",
+          "group": "library-public",
+          "action": "witness",
+          "reason": "Reading room record decision"
+        },
+        {
+          "id": "library-image",
+          "kind": "image",
+          "group": "library-public",
+          "action": "witness",
+          "reason": "Reading room illustration decision"
+        }
+      ]
+    },
+    {
+      "id": "gallery",
+      "title": "Exhibition only",
+      "default": "omit",
+      "rules": [
+        {
+          "id": "gallery-script",
+          "kind": "script",
+          "group": "gallery-public",
+          "action": "allow",
+          "reason": "Approved exhibit presentation"
+        },
+        {
+          "id": "gallery-style",
+          "kind": "style",
+          "group": "gallery-public",
+          "action": "allow",
+          "reason": "Approved exhibit stylesheet"
+        },
+        {
+          "id": "gallery-image",
+          "kind": "image",
+          "group": "gallery-public",
+          "action": "witness",
+          "reason": "Record the published illustration"
+        },
+        {
+          "id": "gallery-data",
+          "kind": "data",
+          "group": "gallery-public",
+          "action": "witness",
+          "reason": "Approved label record"
+        },
+        {
+          "id": "library-data",
+          "kind": "data",
+          "group": "library-public",
+          "action": "omit",
+          "reason": "Reading room record decision"
+        },
+        {
+          "id": "library-image",
+          "kind": "image",
+          "group": "library-public",
+          "action": "omit",
+          "reason": "Reading room illustration decision"
+        }
+      ]
+    },
+    {
+      "id": "quiet",
+      "title": "Quiet opening preview",
+      "default": "omit",
+      "rules": [
+        {
+          "id": "gallery-script",
+          "kind": "script",
+          "group": "gallery-public",
+          "action": "allow",
+          "reason": "Approved exhibit presentation"
+        },
+        {
+          "id": "gallery-style",
+          "kind": "style",
+          "group": "gallery-public",
+          "action": "allow",
+          "reason": "Approved exhibit stylesheet"
+        },
+        {
+          "id": "gallery-image",
+          "kind": "image",
+          "group": "gallery-public",
+          "action": "witness",
+          "reason": "Record the published illustration"
+        },
+        {
+          "id": "gallery-data",
+          "kind": "data",
+          "group": "gallery-public",
+          "action": "omit",
+          "reason": "Approved label record"
+        },
+        {
+          "id": "library-data",
+          "kind": "data",
+          "group": "library-public",
+          "action": "allow",
+          "reason": "Reading room record decision"
+        },
+        {
+          "id": "library-image",
+          "kind": "image",
+          "group": "library-public",
+          "action": "allow",
+          "reason": "Reading room illustration decision"
+        }
+      ]
+    }
+  ]
+}

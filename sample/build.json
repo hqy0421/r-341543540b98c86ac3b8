@@ -1,0 +1,146 @@
+{
+  "name": "Mosaic Museum",
+  "version": "spring-1",
+  "assets": [
+    {
+      "id": "base",
+      "title": "Shared base stylesheet",
+      "kind": "style",
+      "group": "gallery-public",
+      "file": "base.css",
+      "depends": []
+    },
+    {
+      "id": "room-script",
+      "title": "Exhibition presentation",
+      "kind": "script",
+      "group": "gallery-public",
+      "file": "room.js",
+      "depends": [
+        "base"
+      ]
+    },
+    {
+      "id": "gallery-style",
+      "title": "Exhibition typography",
+      "kind": "style",
+      "group": "gallery-public",
+      "file": "gallery.css",
+      "depends": [
+        "base"
+      ]
+    },
+    {
+      "id": "cover",
+      "title": "River landscape",
+      "kind": "image",
+      "group": "gallery-public",
+      "file": "cover.png",
+      "depends": []
+    },
+    {
+      "id": "painting-labels",
+      "title": "Painting label details",
+      "kind": "data",
+      "group": "gallery-public",
+      "file": "labels.json",
+      "depends": []
+    },
+    {
+      "id": "notes",
+      "title": "Collection notes",
+      "kind": "data",
+      "group": "library-public",
+      "file": "notes.json",
+      "depends": []
+    },
+    {
+      "id": "inventory",
+      "title": "Shelf directory",
+      "kind": "data",
+      "group": "library-public",
+      "file": "index.json",
+      "depends": []
+    },
+    {
+      "id": "study",
+      "title": "Ceramic study",
+      "kind": "image",
+      "group": "library-public",
+      "file": "study.png",
+      "depends": []
+    },
+    {
+      "id": "reserved",
+      "title": "Editors' reserved illustration",
+      "kind": "image",
+      "group": "staff-reserved",
+      "file": null,
+      "depends": []
+    }
+  ],
+  "entries": [
+    {
+      "id": "exhibition",
+      "title": "Spring exhibitions",
+      "uses": [
+        {
+          "asset": "room-script",
+          "level": "required",
+          "stage": "opening"
+        },
+        {
+          "asset": "gallery-style",
+          "level": "required",
+          "stage": "opening"
+        },
+        {
+          "asset": "cover",
+          "level": "required",
+          "stage": "opening"
+        },
+        {
+          "asset": "painting-labels",
+          "level": "optional",
+          "stage": "detail"
+        },
+        {
+          "asset": "notes",
+          "level": "required",
+          "stage": "detail"
+        },
+        {
+          "asset": "reserved",
+          "level": "optional",
+          "stage": "detail"
+        }
+      ]
+    },
+    {
+      "id": "library",
+      "title": "Study library",
+      "uses": [
+        {
+          "asset": "base",
+          "level": "required",
+          "stage": "opening"
+        },
+        {
+          "asset": "study",
+          "level": "required",
+          "stage": "opening"
+        },
+        {
+          "asset": "inventory",
+          "level": "required",
+          "stage": "detail"
+        },
+        {
+          "asset": "painting-labels",
+          "level": "optional",
+          "stage": "detail"
+        }
+      ]
+    }
+  ]
+}

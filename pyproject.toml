@@ -1,0 +1,6 @@
+[project]
+name = "policypreview"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = []
+description = "Local browser resource policy release review desk"
